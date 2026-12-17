@@ -47,6 +47,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #msg.show{display:block}
 .leaflet-container{font:inherit}
 .leaflet-control-zoom a{width:48px!important;height:48px!important;line-height:46px!important;font-size:24px!important;background:#232932!important;color:#fff!important;border-color:var(--line)!important}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9)}
 .leaflet-control-attribution{background:#000a!important;color:#aaa!important;font-size:11px}
 .leaflet-control-attribution a{color:#ccc!important}
 #prices,.pnl{display:none;position:absolute;inset:16px;z-index:1100;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;overflow:auto}
@@ -182,7 +183,7 @@ const byId=id=>ALL.find(b=>b.id===id)||OTHER;
 
 const v=LS.get('sh_view',{c:[39.0,35.0],z:6});
 const map=L.map('map',{preferCanvas:true,zoomControl:true,attributionControl:true}).setView(v.c,v.z);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19,subdomains:'abcd',attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları © <a href="https://carto.com/attributions">CARTO</a>'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları'}).addTo(map);
 const layer=L.layerGroup().addTo(map);
 const items=new Map();
 

@@ -199,7 +199,7 @@ for(const k in cache){if(now-cache[k].t>TTL){delete cache[k];continue}addItems(c
 for(const k in ocache){if(now-ocache[k].t>TTL){delete ocache[k];continue}addItems(ocache[k].e.map(e=>toItem(e,LIST)).filter(Boolean))}
 async function fetchOcm(s,w,n,e){
  const u='https://api.openchargemap.io/v3/poi/?output=json&verbose=false&maxresults=3000&boundingbox=('+s+','+w+'),('+n+','+e+')&key='+encodeURIComponent(OCM_KEY());
- const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return Array.isArray(j)?j:[];
+ const r=await fetch(u);if(!r.ok){let tx='';try{tx=(await r.text()).slice(0,120)}catch(e){}throw new Error('HTTP '+r.status+(tx?' – '+tx:''))}const j=await r.json();return Array.isArray(j)?j:[];
 }
 function missing(c,s0,s1,w0,w1,t){const m=[];for(let i=s0;i<=s1;i++)for(let j=w0;j<=w1;j++){const k=i+'_'+j;if(!c[k]||t-c[k].t>TTL)m.push([i,j])}return m}
 function boxOf(miss){const is=miss.map(m=>m[0]),js=miss.map(m=>m[1]);return [Math.min(...is)*TILE,Math.min(...js)*TILE,(Math.max(...is)+1)*TILE,(Math.max(...js)+1)*TILE]}
@@ -214,7 +214,7 @@ async function fetchBox(s,w,n,e){
  }
  throw lastErr;
 }
-let busy=false;
+let busy=false,ocmErr='';
 async function load(){
  const z=map.getZoom();
  if(z<MINZ){render();$('info').textContent='İstasyonları görmek için biraz daha yaklaştır.';return}
@@ -227,9 +227,9 @@ async function load(){
   busy=true;$('info').textContent='Yükleniyor…';const errs=[];
   const jobs=[];
   if(m1.length)jobs.push((async()=>{const [S,W,N,E]=boxOf(m1);try{const els=await fetchBox(S,W,N,E);store(cache,m1,els.map(el=>({type:el.type,id:el.id,lat:el.lat??el.center?.lat,lon:el.lon??el.center?.lon,tags:el.tags||{}})).filter(e=>e.lat!=null),t);LS.set('sh_cache1',cache)}catch(err){errs.push('OpenStreetMap')}})());
-  if(m2.length)jobs.push((async()=>{const [S,W,N,E]=boxOf(m2);try{const ps=await fetchOcm(S,W,N,E);store(ocache,m2,ps.map(ocmToEl).filter(Boolean),t);LS.set('sh_cache_ocm',ocache)}catch(err){errs.push('Open Charge Map')}})());
+  if(m2.length)jobs.push((async()=>{const [S,W,N,E]=boxOf(m2);try{const ps=await fetchOcm(S,W,N,E);store(ocache,m2,ps.map(ocmToEl).filter(Boolean),t);LS.set('sh_cache_ocm',ocache)}catch(err){errs.push('Open Charge Map');ocmErr=String(err&&err.message||err)}})());
   await Promise.all(jobs);
-  if(errs.length)msg(errs.join(' ve ')+' verisi şu an alınamadı. Biraz sonra tekrar dener.',5000);
+  if(errs.length)msg(errs.join(' ve ')+' verisi şu an alınamadı.'+(errs.includes('Open Charge Map')&&ocmErr?' Open Charge Map yanıtı: '+ocmErr:' Biraz sonra tekrar dener.'),12000);
   busy=false;
  }
  render();
@@ -329,7 +329,7 @@ $('srcb').onclick=()=>{
  const has=!!OCM_KEY();
  $('srcp').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:760px"><h2 style="margin:0;font-size:24px">İstasyon kaynakları</h2><button id="srx">Kapat</button></div>
  <label><input type="checkbox" id="cosm" ${useOsm?'checked':''}> OpenStreetMap</label>
- <label><input type="checkbox" id="cocm" ${useOcm?'checked':''}> Open Charge Map ${has?'':'(anahtar girilmedi)'}</label>
+ <label><input type="checkbox" id="cocm" ${useOcm?'checked':''}> Open Charge Map ${has?'(kayıtlı anahtar …'+esc(String(OCM_KEY()).slice(-4))+')':'(anahtar girilmedi)'}</label>
  <p class="note">İki kaynakta da olan istasyon bir kez gösterilir.</p>
  <h3 style="margin:18px 0 6px">Open Charge Map anahtarı</h3>
  <p class="note" style="max-width:760px">${window.OCM_KEY?'Anahtar sayfanın ayar dosyasından geliyor.':'Anahtarı buraya bir kez yapıştır. Sadece bu tarayıcıda saklanır.'}</p>

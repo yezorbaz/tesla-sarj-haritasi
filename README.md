@@ -1,0 +1,8 @@
+# Tesla şarj haritası
+
+Tesla tarayıcısında açılan, Türkiye'deki şarj ağlarını tek haritada gösteren sayfa.
+
+- İstasyon verisi: OpenStreetMap (Overpass API), © OpenStreetMap katkıcıları, ODbL.
+- Harita görüntüsü: CARTO koyu tema.
+- Fiyatlar: haberlerde yayımlanan listelerden alındı (Ekim ve Nisan 2026), sık değişir.
+- Marka seçimi ve eklenen markalar tarayıcıda saklanır.

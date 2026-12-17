@@ -43,6 +43,14 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 #close{position:absolute;top:10px;right:10px;min-height:44px;width:44px;padding:0}
 .note{color:var(--mut);font-size:14px;margin-top:10px}
 #toggle{display:none}
+#route{position:absolute;left:50%;top:16px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px 12px;z-index:950;display:none;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 10px 40px #0009;max-width:calc(100% - 140px)}
+#route.show{display:flex}
+body.routing #msg{top:120px}
+#route .big{font-size:22px;font-weight:700}
+#route .sub{color:#aab;font-size:14px}
+#route button.on{background:#1d4ed8;border-color:#3b82f6}
+#card .btn.pri{background:#1d4ed8;border-color:#3b82f6;font-weight:600}
+
 #msg{position:absolute;left:50%;top:16px;transform:translateX(-50%);background:#000c;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:900;font-size:16px;display:none;max-width:80%;text-align:center}
 #msg.show{display:block}
 .leaflet-container{font:inherit}
@@ -87,6 +95,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <button id="toggle">Markalar</button>
 <div id="map"></div>
 <div id="msg"></div>
+<div id="route"><div><div class="big" id="rtop"></div><div class="sub" id="rsub"></div></div><button id="rfollow">Takip et</button><button id="rgo">Yeniden hesapla</button><button id="rclose">Rotayı kapat</button></div>
 <div id="card"><button id="close" aria-label="Kapat">✕</button><div id="cardin"></div></div>
 <div id="prices"></div>
 <div id="srcp" class="pnl"></div>
@@ -311,11 +320,54 @@ function show(it){
  ${addr?`<tr><td>Adres</td><td>${esc(addr)}</td></tr>`:''}
  <tr><td>Konum</td><td>${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}</td></tr>
  </table>
- <div class="acts"><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${it.lat},${it.lon}" target="_blank" rel="noopener">Google Haritalar'da aç</a></div>
+ <div class="acts"><button class="btn pri" id="rbtn">Buraya rota çiz</button><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${it.lat},${it.lon}&travelmode=driving" target="_blank" rel="noopener">Google Haritalar</a><a class="btn" href="https://waze.com/ul?ll=${it.lat},${it.lon}&navigate=yes" target="_blank" rel="noopener">Waze</a></div>
  <div class="note">İstasyon bilgisi gönüllülerin girdiği açık haritalardan gelir, eksik ya da eski olabilir.</div>`;
  $('card').classList.add('show');
+ $('rbtn').onclick=()=>startRoute({lat:it.lat,lon:it.lon,name:t.name||br.n});
 }
 $('close').onclick=()=>$('card').classList.remove('show');
+// --- Rota (navigasyon) ---
+// Rota servisi: FOSSGIS'in herkese açık OSRM sunucusu (routing.openstreetmap.de). Kural: saniyede en fazla 1 istek, kaynak gösterilmeli.
+const ROUTER='https://routing.openstreetmap.de/routed-car/route/v1/driving/';
+const RT_ATTR='Rota: <a href="https://routing.openstreetmap.de/about.html">FOSSGIS OSRM</a> · <a href="https://www.openstreetmap.org/fixthemap">haritayı düzelt</a>';
+let rDest=null,rLine=null,rWatch=null,rFollow=false,rLast=0,rPos=null;
+function fmtKm(m){return m>=10000?Math.round(m/1000)+' km':(m/1000).toFixed(1).replace('.',',')+' km'}
+function fmtDur(s){const h=Math.floor(s/3600),m=Math.round((s%3600)/60);return h?h+' sa '+m+' dk':m+' dk'}
+function hhmm(d){return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function getPos(){return new Promise((ok,no)=>{if(!navigator.geolocation)return no(new Error('yok'));navigator.geolocation.getCurrentPosition(p=>ok([p.coords.latitude,p.coords.longitude]),no,{enableHighAccuracy:true,timeout:15000,maximumAge:30000})})}
+function setMe(ll){rPos=ll;if(me)me.setLatLng(ll);else me=L.circleMarker(ll,{radius:9,color:'#fff',weight:3,fillColor:'#3b82f6',fillOpacity:1}).addTo(map)}
+async function calcRoute(from,fit){
+ const now=Date.now();if(now-rLast<1100)await new Promise(r=>setTimeout(r,1100-(now-rLast)));rLast=Date.now();
+ const u=ROUTER+from[1]+','+from[0]+';'+rDest.lon+','+rDest.lat+'?overview=full&geometries=geojson&alternatives=false&steps=false';
+ const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();
+ if(j.code!=='Ok'||!j.routes||!j.routes.length)throw new Error(j.message||j.code||'rota yok');
+ const rt=j.routes[0];
+ if(rLine)rLine.remove();
+ rLine=L.geoJSON(rt.geometry,{style:{color:'#3ea6ff',weight:7,opacity:.9}}).addTo(map);
+ $('rtop').textContent=fmtKm(rt.distance)+' · '+fmtDur(rt.duration);
+ $('rsub').textContent=(rDest.name?rDest.name+' · ':'')+'Varış yaklaşık '+hhmm(new Date(Date.now()+rt.duration*1000));
+ $('route').classList.add('show');document.body.classList.add('routing');
+ if(fit)map.fitBounds(rLine.getBounds(),{padding:[60,60]});
+}
+async function startRoute(dest){
+ rDest=dest;$('card').classList.remove('show');$('side').classList.remove('open');
+ msg('Konum alınıyor…');
+ let from;try{from=await getPos()}catch(e){msg('Konum alınamadı, rota çizilemedi. Tarayıcıda konum iznini aç ya da Google Haritalar düğmesini kullan.',7000);return}
+ setMe(from);msg('Rota hesaplanıyor…');
+ try{await calcRoute(from,true);msg('')}catch(e){msg('Rota hesaplanamadı ('+(e.message||e)+'). Google Haritalar düğmesini kullanabilirsin.',7000);return}
+ map.attributionControl.addAttribution(RT_ATTR);
+ if(rWatch==null&&navigator.geolocation)rWatch=navigator.geolocation.watchPosition(p=>{const ll=[p.coords.latitude,p.coords.longitude];setMe(ll);if(rFollow)map.setView(ll,Math.max(map.getZoom(),15))},()=>{},{enableHighAccuracy:true,maximumAge:5000});
+}
+function stopRoute(){
+ if(rLine){rLine.remove();rLine=null}rDest=null;rFollow=false;$('rfollow').classList.remove('on');
+ if(rWatch!=null){navigator.geolocation.clearWatch(rWatch);rWatch=null}
+ map.attributionControl.removeAttribution(RT_ATTR);$('route').classList.remove('show');document.body.classList.remove('routing');
+}
+$('rclose').onclick=stopRoute;
+$('rfollow').onclick=()=>{rFollow=!rFollow;$('rfollow').classList.toggle('on',rFollow);if(rFollow&&rPos)map.setView(rPos,Math.max(map.getZoom(),15))};
+$('rgo').onclick=async()=>{if(!rDest)return;msg('Rota yeniden hesaplanıyor…');try{const p=rPos||await getPos();setMe(p);await calcRoute(p,!rFollow);msg('')}catch(e){msg('Rota hesaplanamadı.',5000)}};
+map.on('dragstart',()=>{if(rFollow){rFollow=false;$('rfollow').classList.remove('on')}});
+
 map.on('click',()=>$('card').classList.remove('show'));
 
 $('pr').onclick=()=>{

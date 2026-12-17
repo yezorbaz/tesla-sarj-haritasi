@@ -153,6 +153,7 @@ function ocmToEl(p){
  if(a.AddressLine1)t['addr:street']=a.AddressLine1;if(a.Town)t['addr:city']=a.Town;else if(a.StateOrProvince)t['addr:province']=a.StateOrProvince;
  for(const c of (p.Connections||[])){const ct=c.ConnectionType&&c.ConnectionType.Title||'';const k=ocmSock(ct);const q=c.Quantity||1;const kk='socket:'+k;t[kk]=String((parseInt(t[kk],10)||0)+q);if(c.PowerKW){const prev=kw(t[kk+':output'])||0;if(c.PowerKW>prev)t[kk+':output']=c.PowerKW+' kW'}}
  if(p.UsageCost)t['ocm:cost']=String(p.UsageCost);if(p.StatusType&&p.StatusType.Title)t['ocm:status']=p.StatusType.Title;
+ const dp=p.DataProvider;if(dp&&dp.Title){t['ocm:provider']=dp.Title;const lic=dp.License;if(lic)t['ocm:license']=String(lic)}
  return {type:'ocm',id:p.ID,lat:a.Latitude,lon:a.Longitude,tags:t};
 }
 function toItem(el,list){
@@ -234,7 +235,9 @@ async function load(){
  render();
 }
 
+const OCM_ATTR='İstasyon verisi: <a href="https://openchargemap.org">Open Charge Map</a> (CC BY 4.0)';let ocmAttrOn=false;
 function render(){
+ const wantAttr=useOcm&&!!OCM_KEY();if(wantAttr!==ocmAttrOn){wantAttr?map.attributionControl.addAttribution(OCM_ATTR):map.attributionControl.removeAttribution(OCM_ATTR);ocmAttrOn=wantAttr}
  layer.clearLayers();
  const b=map.getBounds().pad(0.1);const z=map.getZoom();const counts={};let shown=0;
  // OSM'de zaten olan (60 m içinde) Open Charge Map noktalarını tekrar gösterme
@@ -302,7 +305,7 @@ function show(it){
  <tr><td>Doluluk</td><td>Canlı bilgi yok. Şarj@TR veya ağın kendi uygulamasından bakabilirsin.</td></tr>
  ${t['ocm:status']?`<tr><td>Durum (OCM)</td><td>${esc(t['ocm:status'])}</td></tr>`:''}
  ${t['ocm:cost']?`<tr><td>Ücret notu (OCM)</td><td>${esc(t['ocm:cost'])}</td></tr>`:''}
- <tr><td>Kaynak</td><td>${it.src==='ocm'?'Open Charge Map':'OpenStreetMap'}</td></tr>
+ <tr><td>Kaynak</td><td>${it.src==='ocm'?'Open Charge Map'+(t['ocm:provider']?' / veri sağlayıcı: '+esc(t['ocm:provider']):'')+(t['ocm:license']?' ('+esc(t['ocm:license'])+')':''):'OpenStreetMap (ODbL)'}</td></tr>
  ${t.opening_hours?`<tr><td>Saatler</td><td>${esc(t.opening_hours)}</td></tr>`:''}
  ${addr?`<tr><td>Adres</td><td>${esc(addr)}</td></tr>`:''}
  <tr><td>Konum</td><td>${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}</td></tr>

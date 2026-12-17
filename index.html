@@ -49,8 +49,11 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 .leaflet-control-zoom a{width:48px!important;height:48px!important;line-height:46px!important;font-size:24px!important;background:#232932!important;color:#fff!important;border-color:var(--line)!important}
 .leaflet-control-attribution{background:#000a!important;color:#aaa!important;font-size:11px}
 .leaflet-control-attribution a{color:#ccc!important}
-#prices{display:none;position:absolute;inset:16px;z-index:1100;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;overflow:auto}
-#prices.show{display:block}
+#prices,.pnl{display:none;position:absolute;inset:16px;z-index:1100;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;overflow:auto}
+#prices.show,.pnl.show{display:block}
+.pnl input{font:inherit;font-size:16px;color:var(--ink);background:#0f1216;border:1px solid var(--line);border-radius:12px;padding:0 12px;min-height:48px;width:min(520px,100%)}
+.pnl label{display:flex;align-items:center;gap:12px;min-height:52px;font-size:18px;cursor:pointer}
+.pnl input[type=checkbox]{width:28px;height:28px;min-height:0}
 #prices table{width:100%;max-width:760px;border-collapse:collapse;font-size:16px}
 #prices th,#prices td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
 #prices th{color:var(--mut);font-weight:500}
@@ -71,6 +74,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <button id="dc">Sadece DC</button>
 <button id="loc">Konumum</button>
 <button id="pr">Fiyatlar</button>
+<button id="srcb">Kaynaklar</button>
 </div>
 <div id="brands"></div>
 <form id="add">
@@ -84,9 +88,11 @@ button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2
 <div id="msg"></div>
 <div id="card"><button id="close" aria-label="Kapat">✕</button><div id="cardin"></div></div>
 <div id="prices"></div>
+<div id="srcp" class="pnl"></div>
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="config.js" onerror="void 0"></script>
 <script>
 //#LOGIC-START
 const PRICE_SRC={eki:'4 Ekim 2026 tarihli haber listesi (karekod.org)',nis:'17 Nisan 2026 tarihli haber listesi (Türkiye Gazetesi)'};
@@ -140,10 +146,19 @@ function sockets(tags){
  const dc=out.some(s=>/combo|chademo|tesla|gb_dc/.test(s.t))||(max!=null&&max>=50)||/supercharger/i.test(tags.name||'');
  return {list:out,max,dc};
 }
+function ocmSock(title){const t=norm(title);if(/ccs|combo/.test(t))return 'type2_combo';if(/chademo/.test(t))return 'chademo';if(/tesla/.test(t))return 'tesla_supercharger';if(/type 2|mennekes|iec 62196-2/.test(t))return /tether|kablo/.test(t)?'type2_cable':'type2';if(/type 1|j1772/.test(t))return 'type1';if(/schuko|cee 7/.test(t))return 'schuko';if(/gb.?t/.test(t))return 'gb_dc';return 'diger_'+t.replace(/[^a-z0-9]+/g,'_').slice(0,20)}
+function ocmToEl(p){
+ const a=p.AddressInfo||{};if(a.Latitude==null||a.Longitude==null)return null;
+ const t={};if(a.Title)t.name=a.Title;const op=p.OperatorInfo&&p.OperatorInfo.Title;if(op&&!/unknown|bilinmiyor/i.test(op))t.operator=op;
+ if(a.AddressLine1)t['addr:street']=a.AddressLine1;if(a.Town)t['addr:city']=a.Town;else if(a.StateOrProvince)t['addr:province']=a.StateOrProvince;
+ for(const c of (p.Connections||[])){const ct=c.ConnectionType&&c.ConnectionType.Title||'';const k=ocmSock(ct);const q=c.Quantity||1;const kk='socket:'+k;t[kk]=String((parseInt(t[kk],10)||0)+q);if(c.PowerKW){const prev=kw(t[kk+':output'])||0;if(c.PowerKW>prev)t[kk+':output']=c.PowerKW+' kW'}}
+ if(p.UsageCost)t['ocm:cost']=String(p.UsageCost);if(p.StatusType&&p.StatusType.Title)t['ocm:status']=p.StatusType.Title;
+ return {type:'ocm',id:p.ID,lat:a.Latitude,lon:a.Longitude,tags:t};
+}
 function toItem(el,list){
  const lat=el.lat!=null?el.lat:el.center&&el.center.lat,lon=el.lon!=null?el.lon:el.center&&el.center.lon;
  if(lat==null||lon==null)return null;const t=el.tags||{};const s=sockets(t);
- return {id:el.type[0]+el.id,lat,lon,t,b:brandOf(t,list).id,dc:s.dc,max:s.max};
+ return {id:el.type[0]+el.id,lat,lon,t,b:brandOf(t,list).id,dc:s.dc,max:s.max,src:el.type==='ocm'?'ocm':'osm'};
 }
 //#LOGIC-END
 
@@ -156,6 +171,9 @@ let custom=LS.get('sh_custom',[]);
 let off=new Set(LS.get('sh_off',[]));
 let dcOnly=LS.get('sh_dc',false);
 let cache=LS.get('sh_cache1',{});
+let ocache=LS.get('sh_cache_ocm',{});
+let useOsm=LS.get('sh_osm',true),useOcm=LS.get('sh_ocm',true);
+const OCM_KEY=()=>(window.OCM_KEY||'').trim()||LS.get('sh_ocmkey','');
 let LIST=[],ALL=[];
 function rebuild(){LIST=[...custom.map(customBrand),...BRANDS];ALL=[...LIST,OTHER]}
 rebuild();
@@ -177,6 +195,14 @@ function addItems(arr){for(const it of arr){if(!items.has(it.id))items.set(it.id
 // önbellekten yükle
 const now=Date.now();
 for(const k in cache){if(now-cache[k].t>TTL){delete cache[k];continue}addItems(cache[k].e.map(e=>toItem(e,LIST)).filter(Boolean))}
+for(const k in ocache){if(now-ocache[k].t>TTL){delete ocache[k];continue}addItems(ocache[k].e.map(e=>toItem(e,LIST)).filter(Boolean))}
+async function fetchOcm(s,w,n,e){
+ const u='https://api.openchargemap.io/v3/poi/?output=json&verbose=false&maxresults=3000&boundingbox=('+s+','+w+'),('+n+','+e+')&key='+encodeURIComponent(OCM_KEY());
+ const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return Array.isArray(j)?j:[];
+}
+function missing(c,s0,s1,w0,w1,t){const m=[];for(let i=s0;i<=s1;i++)for(let j=w0;j<=w1;j++){const k=i+'_'+j;if(!c[k]||t-c[k].t>TTL)m.push([i,j])}return m}
+function boxOf(miss){const is=miss.map(m=>m[0]),js=miss.map(m=>m[1]);return [Math.min(...is)*TILE,Math.min(...js)*TILE,(Math.max(...is)+1)*TILE,(Math.max(...js)+1)*TILE]}
+function store(c,miss,els,t){const fresh={};for(const m of miss)fresh[m[0]+'_'+m[1]]={t,e:[]};for(const el of els){const k=tk(el.lat,el.lon);if(fresh[k])fresh[k].e.push(el)}Object.assign(c,fresh);for(const k in fresh)addItems(fresh[k].e.map(e=>toItem(e,LIST)).filter(Boolean))}
 
 async function fetchBox(s,w,n,e){
  const q=`[out:json][timeout:25];nwr["amenity"="charging_station"](${s},${w},${n},${e});out center tags;`;
@@ -193,19 +219,16 @@ async function load(){
  if(z<MINZ){render();$('info').textContent='İstasyonları görmek için biraz daha yaklaştır.';return}
  if(busy)return;
  const b=map.getBounds();const s0=Math.floor(b.getSouth()/TILE),s1=Math.floor(b.getNorth()/TILE),w0=Math.floor(b.getWest()/TILE),w1=Math.floor(b.getEast()/TILE);
- const miss=[];const t=Date.now();
- for(let i=s0;i<=s1;i++)for(let j=w0;j<=w1;j++){const k=i+'_'+j;if(!cache[k]||t-cache[k].t>TTL)miss.push([i,j])}
- if(miss.length){
-  busy=true;$('info').textContent='Yükleniyor…';
-  const is=miss.map(m=>m[0]),js=miss.map(m=>m[1]);
-  const S=Math.min(...is)*TILE,N=(Math.max(...is)+1)*TILE,W=Math.min(...js)*TILE,E=(Math.max(...js)+1)*TILE;
-  try{
-   const els=await fetchBox(S,W,N,E);
-   const fresh={};for(const m of miss)fresh[m[0]+'_'+m[1]]={t,e:[]};
-   for(const el of els){const lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)continue;const k=tk(lat,lon);if(fresh[k])fresh[k].e.push({type:el.type,id:el.id,lat,lon,tags:el.tags||{}})}
-   Object.assign(cache,fresh);LS.set('sh_cache1',cache);
-   for(const k in fresh)addItems(fresh[k].e.map(e=>toItem(e,LIST)).filter(Boolean));
-  }catch(err){msg('İstasyon verisi şu an alınamadı. Biraz sonra tekrar dener.',5000)}
+ const t=Date.now();
+ const m1=useOsm?missing(cache,s0,s1,w0,w1,t):[];
+ const m2=useOcm&&OCM_KEY()?missing(ocache,s0,s1,w0,w1,t):[];
+ if(m1.length||m2.length){
+  busy=true;$('info').textContent='Yükleniyor…';const errs=[];
+  const jobs=[];
+  if(m1.length)jobs.push((async()=>{const [S,W,N,E]=boxOf(m1);try{const els=await fetchBox(S,W,N,E);store(cache,m1,els.map(el=>({type:el.type,id:el.id,lat:el.lat??el.center?.lat,lon:el.lon??el.center?.lon,tags:el.tags||{}})).filter(e=>e.lat!=null),t);LS.set('sh_cache1',cache)}catch(err){errs.push('OpenStreetMap')}})());
+  if(m2.length)jobs.push((async()=>{const [S,W,N,E]=boxOf(m2);try{const ps=await fetchOcm(S,W,N,E);store(ocache,m2,ps.map(ocmToEl).filter(Boolean),t);LS.set('sh_cache_ocm',ocache)}catch(err){errs.push('Open Charge Map')}})());
+  await Promise.all(jobs);
+  if(errs.length)msg(errs.join(' ve ')+' verisi şu an alınamadı. Biraz sonra tekrar dener.',5000);
   busy=false;
  }
  render();
@@ -214,8 +237,14 @@ async function load(){
 function render(){
  layer.clearLayers();
  const b=map.getBounds().pad(0.1);const z=map.getZoom();const counts={};let shown=0;
+ // OSM'de zaten olan (60 m içinde) Open Charge Map noktalarını tekrar gösterme
+ const grid=new Set();const gk=(la,lo)=>Math.round(la/0.0006)+'_'+Math.round(lo/0.0008);
+ if(useOsm)for(const it of items.values())if(it.src==='osm'&&b.contains([it.lat,it.lon]))grid.add(gk(it.lat,it.lon));
+ const near=it=>{const a=Math.round(it.lat/0.0006),o=Math.round(it.lon/0.0008);for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)if(grid.has((a+i)+'_'+(o+j)))return true;return false};
  for(const it of items.values()){
   if(!b.contains([it.lat,it.lon]))continue;
+  if(it.src==='osm'&&!useOsm)continue;
+  if(it.src==='ocm'&&(!useOcm||!OCM_KEY()||near(it)))continue;
   if(dcOnly&&!it.dc)continue;
   counts[it.b]=(counts[it.b]||0)+1;
   if(off.has(it.b)||z<MINZ)continue;
@@ -271,12 +300,15 @@ function show(it){
  <tr><td>En yüksek güç</td><td>${s.max?s.max+' kW':'Bilinmiyor'}${s.dc?' (DC var)':''}</td></tr>
  ${priceRows(br,s.dc)}
  <tr><td>Doluluk</td><td>Canlı bilgi yok. Şarj@TR veya ağın kendi uygulamasından bakabilirsin.</td></tr>
+ ${t['ocm:status']?`<tr><td>Durum (OCM)</td><td>${esc(t['ocm:status'])}</td></tr>`:''}
+ ${t['ocm:cost']?`<tr><td>Ücret notu (OCM)</td><td>${esc(t['ocm:cost'])}</td></tr>`:''}
+ <tr><td>Kaynak</td><td>${it.src==='ocm'?'Open Charge Map':'OpenStreetMap'}</td></tr>
  ${t.opening_hours?`<tr><td>Saatler</td><td>${esc(t.opening_hours)}</td></tr>`:''}
  ${addr?`<tr><td>Adres</td><td>${esc(addr)}</td></tr>`:''}
  <tr><td>Konum</td><td>${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}</td></tr>
  </table>
  <div class="acts"><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${it.lat},${it.lon}" target="_blank" rel="noopener">Google Haritalar'da aç</a></div>
- <div class="note">İstasyon bilgisi OpenStreetMap gönüllülerinden gelir, eksik ya da eski olabilir.</div>`;
+ <div class="note">İstasyon bilgisi gönüllülerin girdiği açık haritalardan gelir, eksik ya da eski olabilir.</div>`;
  $('card').classList.add('show');
 }
 $('close').onclick=()=>$('card').classList.remove('show');
@@ -288,6 +320,23 @@ $('pr').onclick=()=>{
  <p class="note">Haberlerde yayımlanan listelerden alındı: ${esc(PRICE_SRC.eki)} ve ${esc(PRICE_SRC.nis)}. Fiyatlar sık değişir, şarja başlamadan uygulamadan kontrol et.</p>
  <table><thead><tr><th>Ağ</th><th>AC</th><th>DC</th><th>Liste tarihi</th></tr></thead><tbody>${rows}</tbody></table>`;
  $('prices').classList.add('show');$('prx').onclick=()=>$('prices').classList.remove('show');
+};
+
+$('srcb').onclick=()=>{
+ const has=!!OCM_KEY();
+ $('srcp').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:760px"><h2 style="margin:0;font-size:24px">İstasyon kaynakları</h2><button id="srx">Kapat</button></div>
+ <label><input type="checkbox" id="cosm" ${useOsm?'checked':''}> OpenStreetMap</label>
+ <label><input type="checkbox" id="cocm" ${useOcm?'checked':''}> Open Charge Map ${has?'':'(anahtar girilmedi)'}</label>
+ <p class="note">İki kaynakta da olan istasyon bir kez gösterilir.</p>
+ <h3 style="margin:18px 0 6px">Open Charge Map anahtarı</h3>
+ <p class="note" style="max-width:760px">${window.OCM_KEY?'Anahtar sayfanın ayar dosyasından geliyor.':'Anahtarı buraya bir kez yapıştır. Sadece bu tarayıcıda saklanır.'}</p>
+ <form id="kf" style="display:flex;gap:8px;flex-wrap:wrap"><input id="kin" type="password" autocomplete="off" placeholder="API anahtarı" value=""><button type="submit">Kaydet</button>${has&&!window.OCM_KEY?'<button type="button" id="kdel">Anahtarı sil</button>':''}</form>`;
+ $('srcp').classList.add('show');
+ $('srx').onclick=()=>$('srcp').classList.remove('show');
+ $('cosm').onchange=e=>{useOsm=e.target.checked;LS.set('sh_osm',useOsm);load()};
+ $('cocm').onchange=e=>{useOcm=e.target.checked;LS.set('sh_ocm',useOcm);load()};
+ $('kf').onsubmit=e=>{e.preventDefault();const k=$('kin').value.trim();if(k.length<8)return;LS.set('sh_ocmkey',k);ocache={};LS.set('sh_cache_ocm',{});$('srcp').classList.remove('show');msg('Anahtar kaydedildi, Open Charge Map istasyonları yükleniyor.',4000);load()};
+ const kd=$('kdel');if(kd)kd.onclick=()=>{try{localStorage.removeItem('sh_ocmkey')}catch(e){}$('srcp').classList.remove('show');render()};
 };
 
 let tm;map.on('moveend',()=>{LS.set('sh_view',{c:[map.getCenter().lat,map.getCenter().lng],z:map.getZoom()});clearTimeout(tm);tm=setTimeout(load,350)});
